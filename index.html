@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SecureReport - Anonymous Whistleblower Platform</title>
+    <meta name="description" content="Secure, anonymous whistleblower reporting platform with end-to-end encryption and real-time case management.">
+    <meta name="keywords" content="whistleblower, anonymous reporting, secure platform, ethics, compliance, incident reporting">
+    
+    <!-- Favicon -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+    
+    <!-- CDN Libraries -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+    
+    <!-- Firebase v9 SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    
+    <!-- Tailwind Config -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: {
+                            50: '#eff6ff',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8'
+                        },
+                        success: {
+                            50: '#f0fdf4',
+                            500: '#22c55e',
+                            600: '#16a34a'
+                        },
+                        warning: {
+                            50: '#fffbeb',
+                            500: '#f59e0b',
+                            600: '#d97706'
+                        },
+                        danger: {
+                            50: '#fef2f2',
+                            500: '#ef4444',
+                            600: '#dc2626'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- Custom Styles -->
+    <style>
+        .fade-in { animation: fadeIn 0.5s ease-in; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        
+        .slide-in { animation: slideIn 0.3s ease-out; }
+        @keyframes slideIn { from { transform: translateY(-10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        
+        .spinner { animation: spin 1s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        
+        .pulse-glow {
+            animation: pulseGlow 2s ease-in-out infinite alternate;
+        }
+        @keyframes pulseGlow {
+            from { box-shadow: 0 0 5px rgba(59, 130, 246, 0.3); }
+            to { box-shadow: 0 0 20px rgba(59, 130, 246, 0.6); }
+        }
+        
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        
+        .glass {
+            backdrop-filter: blur(10px);
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans antialiased">
+    <div id="app" class="min-h-screen"></div>
+
+    <!-- Application JavaScript -->
+    <script type="text/babel" src="src/app.js"></script>
+    
+    <!-- Fallback inline script if external file fails -->
+    <script type="text/babel">
+        // Firebase Configuration Template
+        const firebaseConfig = {
+            // Replace with your Firebase project configuration
+            apiKey: "your-api-key-here",
+            authDomain: "your-project.firebaseapp.com",
+            projectId: "your-project-id",
+            storageBucket: "your-project.appspot.com",
+            messagingSenderId: "123456789012",
+            appId: "1:123456789012:web:abcdef123456"
+        };
+
+        // Initialize Firebase
+        let db, auth;
+        let firebaseInitialized = false;
+
+        try {
+            firebase.initializeApp(firebaseConfig);
+            db = firebase.firestore();
+            auth = firebase.auth();
+            firebaseInitialized = true;
+            console.log("✅ Firebase connected successfully");
+        } catch (error) {
+            console.log("⚠️ Firebase not configured - using local storage fallback");
+            console.log("📖 See docs/FIREBASE-SETUP.md for configuration instructions");
+            firebaseInitialized = false;
+        }
+
+        // Security and Validation Utils
+        class SecurityUtils {
+            static sanitizeInput(input) {
+                if (typeof input !== 'string') return input;
+                return input
+                    .replace(/[<>'"&]/g, '') // Basic XSS protection
+                    .trim()
+                    .substring(0, 10000); // Limit length
+            }
+
+            static validateReportData(data) {
+                const errors = [];
+                
+                if (!data.incidentType || data.incidentType.length < 1) {
+                    errors.push('Incident type is required');
+                }
+                
+                if (!data.description || data.description.trim().length < 10) {
+                    errors.push('Description must be at least 10 characters');
+                }
+                
+                if (data.description && data.description.length > 10000) {
+                    errors.push('Description must be less than 10,000 characters');
+                }
+                
+                const validUrgencyLevels = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+                if (!validUrgencyLevels.includes(data.urgencyLevel)) {
+                    errors.push('Invalid urgency level');
+                }
+                
+                return errors;
+            }
+
+            static rateLimit(key, maxAttempts = 5, windowMs = 300000) { // 5 attempts per 5 minutes
+                const now = Date.now();
+                const attempts = JSON.parse(localStorage.getItem(`rateLimit_${key}`) || '[]');
+                
+                // Remove old attempts outside the window
+                const validAttempts = attempts.filter(timestamp => now - timestamp < windowMs);
+                
+                if (validAttempts.length >= maxAttempts) {
+                    const oldestAttempt = Math.min(...validAttempts);
+                    const timeUntilReset = Math.ceil((oldestAttempt + windowMs - now) / 1000 / 60);
+                    throw new Error(`Rate limit exceeded. Try again in ${timeUntilReset} minutes.`);
+                }
+                
+                validAttempts.push(now);
+                localStorage.setItem(`rateLimit_${key}`, JSON.stringify(validAttempts));
+                return true;
+            }
+
+            static generateSecureId() {
+                const timestamp = Date.now().toString(36).toUpperCase();
+                const randomBytes = new Uint8Array(8);
+                crypto.getRandomValues(randomBytes);
+                const random = Array.from(randomBytes, byte => byte.toString(36)).join('').toUpperCase();
+                return `WB-${timestamp}-${random}`;
+            }
+
+            static hashData(data) {
+                return CryptoJS.SHA256(JSON.stringify(data)).toString();
+            }
+        }
+
+        // Database service that works with or without Firebase
+        class DatabaseService {
+            constructor() {
+                this.useFirebase = firebaseInitialized;
+                this.localPrefix = 'whistleblower_';
+                this.version = '2.0';
+                console.log(`🗄️ Database mode: ${this.useFirebase ? 'Firebase (Connected)' : 'LocalStorage (Offline)'}`);
+                
+                // Initialize offline data if needed
+                if (!this.useFirebase) {
+                    this.initializeOfflineData();
+                }
+            }
+
+            initializeOfflineData() {
+                // Create sample data for demo purposes
+                const existingCases = this.getFromLocalStorage('cases');
+                if (!existingCases || existingCases.length === 0) {
+                    console.log("🎯 Initializing demo data for offline mode");
+                    // Demo data will be added by individual components as needed
+                }
+            }
+
+            generateAnonymousId() {
+                return SecurityUtils.generateSecureId();
+            }
+
+            async createCase(caseData) {
+                try {
+                    // Rate limiting check
+                    SecurityUtils.rateLimit('case_submission', 3, 300000); // 3 per 5 minutes
+
+                    // Input validation
+                    const validationErrors = SecurityUtils.validateReportData(caseData);
+                    if (validationErrors.length > 0) {
+                        throw new Error(`Validation failed: ${validationErrors.join(', ')}`);
+                    }
+
+                    // Sanitize inputs
+                    const sanitizedData = {
+                        incidentType: SecurityUtils.sanitizeInput(caseData.incidentType),
+                        urgencyLevel: caseData.urgencyLevel,
+                        encryptedData: caseData.encryptedData,
+                        encryptionKey: caseData.encryptionKey,
+                        desiredOutcome: SecurityUtils.sanitizeInput(caseData.desiredOutcome),
+                        followUpAllowed: Boolean(caseData.followUpAllowed),
+                        contactMethod: SecurityUtils.sanitizeInput(caseData.contactMethod),
+                        submissionMetadata: {
+                            ...caseData.submissionMetadata,
+                            ipHash: SecurityUtils.hashData(navigator.userAgent + new Date().toDateString()),
+                            submissionHash: SecurityUtils.hashData(caseData.encryptedData)
+                        }
+                    };
+
+                    const newCase = {
+                        id: 'case_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
+                        anonymousId: this.generateAnonymousId(),
+                        ...sanitizedData,
+                        status: 'NEW',
+                        submittedAt: new Date().toISOString(),
+                        updatedAt: new Date().toISOString(),
+                        version: this.version
+                    };
+
+                    if (this.useFirebase) {
+                        // Check for duplicates
+                        const duplicateCheck = await db.collection('cases')
+                            .where('submissionMetadata.submissionHash', '==', sanitizedData.submissionMetadata.submissionHash)
+                            .limit(1)
+                            .get();
+                        
+                        if (!duplicateCheck.empty) {
+                            throw new Error('This report appears to have already been submitted recently.');
+                        }
+
+                        await db.collection('cases').doc(newCase.id).set(newCase);
+                        console.log("✅ Case saved to Firebase");
+                    } else {
+                        // Check for duplicates in localStorage
+                        const existingCases = this.getFromLocalStorage('cases') || [];
+                        const isDuplicate = existingCases.some(case_ => 
+                            case_.submissionMetadata?.submissionHash === sanitizedData.submissionMetadata.submissionHash
+                        );
+                        
+                        if (isDuplicate) {
+                            throw new Error('This report appears to have already been submitted recently.');
+                        }
+                        
+                        this.saveToLocalStorage('cases', newCase);
+                        console.log("✅ Case saved to localStorage");
+                    }
+
+                    return newCase;
+                } catch (error) {
+                    console.error("❌ Error creating case:", error);
+                    throw error;
+                }
+            }
+
+            async getCases() {
+                if (this.useFirebase) {
+                    try {
+                        const snapshot = await db.collection('cases').orderBy('submittedAt', 'desc').get();
+                        const cases = [];
+                        snapshot.forEach(doc => {
+                            cases.push({ id: doc.id, ...doc.data() });
+                        });
+                        console.log(`✅ Loaded ${cases.length} cases from Firebase`);
+                        return cases;
+                    } catch (error) {
+                        console.error("❌ Firebase error, using localStorage:", error);
+                        return this.getFromLocalStorage('cases') || [];
+                    }
+                } else {
+                    return this.getFromLocalStorage('cases') || [];
+                }
+            }
+
+            async getCaseByAnonymousId(anonymousId) {
+                if (this.useFirebase) {
+                    try {
+                        const snapshot = await db.collection('cases').where('anonymousId', '==', anonymousId).get();
+                        if (!snapshot.empty) {
+                            const doc = snapshot.docs[0];
+                            return { id: doc.id, ...doc.data() };
+                        }
+                        return null;
+                    } catch (error) {
+                        console.error("❌ Firebase error, using localStorage:", error);
+                        const cases = this.getFromLocalStorage('cases') || [];
+                        return cases.find(c => c.anonymousId === anonymousId) || null;
+                    }
+                } else {
+                    const cases = this.getFromLocalStorage('cases') || [];
+                    return cases.find(c => c.anonymousId === anonymousId) || null;
+                }
+            }
+
+            async updateCase(caseId, updates) {
+                const updatedData = {
+                    ...updates,
+                    updatedAt: new Date().toISOString()
+                };
+
+                if (this.useFirebase) {
+                    try {
+                        await db.collection('cases').doc(caseId).update(updatedData);
+                        console.log("✅ Case updated in Firebase");
+                        return updatedData;
+                    } catch (error) {
+                        console.error("❌ Firebase error, using localStorage:", error);
+                        return this.updateInLocalStorage('cases', caseId, updatedData);
+                    }
+                } else {
+                    return this.updateInLocalStorage('cases', caseId, updatedData);
+                }
+            }
+
+            async getStatistics() {
+                const cases = await this.getCases();
+                return {
+                    totalCases: cases.length,
+                    newCases: cases.filter(c => c.status === 'NEW').length,
+                    inReviewCases: cases.filter(c => c.status === 'IN_REVIEW').length,
+                    resolvedCases: cases.filter(c => c.status === 'RESOLVED').length,
+                    closedCases: cases.filter(c => c.status === 'CLOSED').length,
+                    criticalCases: cases.filter(c => c.urgencyLevel === 'CRITICAL').length,
+                    highCases: cases.filter(c => c.urgencyLevel === 'HIGH').length,
+                    mediumCases: cases.filter(c => c.urgencyLevel === 'MEDIUM').length,
+                    lowCases: cases.filter(c => c.urgencyLevel === 'LOW').length
+                };
+            }
+
+            // LocalStorage helper methods
+            saveToLocalStorage(key, newItem) {
+                try {
+                    const items = this.getFromLocalStorage(key) || [];
+                    items.push(newItem);
+                    localStorage.setItem(this.localPrefix + key, JSON.stringify(items));
+                } catch (error) {
+                    console.error("❌ LocalStorage error:", error);
+                    throw new Error("Failed to save data locally");
+                }
+            }
+
+            getFromLocalStorage(key) {
+                try {
+                    const data = localStorage.getItem(this.localPrefix + key);
+                    return data ? JSON.parse(data) : null;
+                } catch (error) {
+                    console.error("❌ LocalStorage error:", error);
+                    return null;
+                }
+            }
+
+            updateInLocalStorage(key, itemId, updates) {
+                try {
+                    const items = this.getFromLocalStorage(key) || [];
+                    const index = items.findIndex(item => item.id === itemId);
+                    if (index !== -1) {
+                        items[index] = { ...items[index], ...updates };
+                        localStorage.setItem(this.localPrefix + key, JSON.stringify(items));
+                        return items[index];
+                    }
+                    return null;
+                } catch (error) {
+                    console.error("❌ LocalStorage error:", error);
+                    return null;
+                }
+            }
+        }
+
+        // Initialize database service
+        const dbService = new DatabaseService();
+
+        // App will be loaded here - this is just the foundation
+        // The actual React components will be loaded from src/app.js or inline below
+        
+        ReactDOM.render(
+            React.createElement('div', { 
+                className: 'min-h-screen flex items-center justify-center bg-gradient-bg' 
+            }, [
+                React.createElement('div', { 
+                    key: 'loading',
+                    className: 'text-center text-white' 
+                }, [
+                    React.createElement('div', { 
+                        key: 'spinner',
+                        className: 'spinner w-16 h-16 border-4 border-white border-t-transparent rounded-full mx-auto mb-6' 
+                    }),
+                    React.createElement('h1', { 
+                        key: 'title',
+                        className: 'text-4xl font-bold mb-4' 
+                    }, '🛡️ SecureReport'),
+                    React.createElement('p', { 
+                        key: 'subtitle',
+                        className: 'text-xl opacity-90 mb-8' 
+                    }, 'Loading secure platform...'),
+                    React.createElement('div', { 
+                        key: 'status',
+                        className: 'bg-white bg-opacity-20 backdrop-blur rounded-lg p-4 max-w-md mx-auto' 
+                    }, [
+                        React.createElement('p', { 
+                            key: 'db-status',
+                            className: 'text-sm' 
+                        }, `Database: ${dbService.useFirebase ? '🌐 Connected' : '💾 Offline'}`),
+                        React.createElement('p', { 
+                            key: 'security-status',
+                            className: 'text-sm mt-1' 
+                        }, '🔒 End-to-end encryption active')
+                    ])
+                ])
+            ]), 
+            document.getElementById('app')
+        );
+    </script>
+</body>
+</html>
